@@ -19,9 +19,10 @@ build:
 # Assembles and signs dist/TabCtl.app from the release binary.
 app: build
 	rm -rf "$(BUNDLE)"
-	mkdir -p "$(BUNDLE)/Contents/MacOS"
+	mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Resources"
 	cp .build/release/$(APP) "$(BUNDLE)/Contents/MacOS/$(APP)"
 	cp Support/Info.plist "$(BUNDLE)/Contents/Info.plist"
+	cp Support/AppIcon.icns "$(BUNDLE)/Contents/Resources/AppIcon.icns"
 	codesign --force --sign "$(SIGN_IDENTITY)" --identifier $(BUNDLE_ID) "$(BUNDLE)"
 
 # Launch through the bundle, never the bare binary: started from a terminal,
