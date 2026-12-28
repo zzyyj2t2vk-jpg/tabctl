@@ -15,7 +15,24 @@ final class SwitcherGridView: NSView {
     private var visibleCount = 0
     private var selectedIndex: Int?
 
+    /// The pointer moved over a tile. Also passes its position on the screen.
+    var onPoint: ((Int, NSPoint) -> Void)?
+    var onClick: ((Int) -> Void)?
+
     override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // `.activeAlways`, because the app is never the active one.
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
 
     /// Displays `windows` and returns the size the grid needs. The grid wraps
     /// into rows so that it is never wider than `maxWidth`.
@@ -63,6 +80,33 @@ final class SwitcherGridView: NSView {
         }
         tiles[index].isSelected = true
         selectedIndex = index
+    }
+
+    // MARK: Pointer
+
+    // The grid handles the pointer itself rather than each tile and its subviews.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        frame.contains(point) ? self : nil
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard let index = tileIndex(at: event), let window else { return }
+        onPoint?(index, window.convertPoint(toScreen: event.locationInWindow))
+    }
+
+    // Claimed, so that the matching `mouseUp` arrives here.
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) {
+        guard let index = tileIndex(at: event) else { return }
+        onClick?(index)
+    }
+
+    private func tileIndex(at event: NSEvent) -> Int? {
+        let point = convert(event.locationInWindow, from: nil)
+        return tiles.prefix(visibleCount).firstIndex { $0.frame.contains(point) }
     }
 }
 

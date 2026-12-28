@@ -18,6 +18,10 @@ public struct SwitcherMachine: Sendable {
         case trigger(Direction, itemCount: Int, frontIsCurrent: Bool)
         /// Move the selection during a session (key repeat, arrow keys).
         case step(Direction)
+        /// The pointer moved onto this entry of the visible panel.
+        case point(Int)
+        /// This entry of the visible panel was clicked: commit it right away.
+        case pick(Int)
         /// The delay before revealing the panel has passed.
         case showDelayElapsed
         /// The held modifier was released: commit the selection.
@@ -74,6 +78,21 @@ public struct SwitcherMachine: Sendable {
             let delta = direction == .forward ? 1 : -1
             selection = (selection + delta + itemCount) % itemCount
             return [.select(selection)]
+
+        case (.visible, .point(let index)):
+            guard index != selection, (0..<itemCount).contains(index) else { return [] }
+            selection = index
+            return [.select(index)]
+
+        case (.visible, .pick(let index)):
+            guard (0..<itemCount).contains(index) else { return [] }
+            selection = index
+            phase = .idle
+            return [.hidePanel, .focus(index), .endSession]
+
+        case (.armed, .point), (.armed, .pick):
+            // There is no panel to point at yet.
+            return []
 
         case (.armed, .showDelayElapsed):
             phase = .visible

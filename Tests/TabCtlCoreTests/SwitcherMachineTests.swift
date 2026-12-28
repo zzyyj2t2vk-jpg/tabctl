@@ -9,6 +9,8 @@ import Testing
     static let sessionEvents: [SwitcherMachine.Event] = [
         .step(.forward),
         .step(.backward),
+        .point(0),
+        .pick(0),
         .showDelayElapsed,
         .modifierReleased,
         .cancel,
@@ -110,6 +112,45 @@ import Testing
     }
 
     // MARK: Cancelling
+
+    @Test func pointingMovesTheSelection() {
+        var machine = started()
+        _ = machine.handle(.showDelayElapsed)
+        let effects = machine.handle(.point(2))
+        #expect(effects == [.select(2)])
+        let repeated = machine.handle(.point(2))
+        #expect(repeated.isEmpty)
+        let released = machine.handle(.modifierReleased)
+        #expect(released == [.hidePanel, .focus(2), .endSession])
+    }
+
+    @Test func steppingContinuesFromThePointedEntry() {
+        var machine = started()
+        _ = machine.handle(.showDelayElapsed)
+        _ = machine.handle(.point(2))
+        let effects = machine.handle(.step(.forward))
+        #expect(effects == [.select(0)])
+    }
+
+    @Test func pickingCommitsWithoutWaitingForTheRelease() {
+        var machine = started()
+        _ = machine.handle(.showDelayElapsed)
+        let effects = machine.handle(.pick(0))
+        #expect(effects == [.hidePanel, .focus(0), .endSession])
+        let released = machine.handle(.modifierReleased)
+        #expect(released.isEmpty)
+    }
+
+    @Test func pointerIsIgnoredWithoutAPanelOrOutsideTheList() {
+        var machine = started()
+        let early = machine.handle(.point(2)) + machine.handle(.pick(2))
+        #expect(early.isEmpty)
+        #expect(machine.selection == 1)
+        _ = machine.handle(.showDelayElapsed)
+        let outside = machine.handle(.point(3)) + machine.handle(.pick(-1))
+        #expect(outside.isEmpty)
+        #expect(machine.phase == .visible)
+    }
 
     @Test func cancelBeforeThePanelShowsOnlyEndsTheSession() {
         var machine = started()

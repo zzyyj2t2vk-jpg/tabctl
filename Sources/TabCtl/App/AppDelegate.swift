@@ -2,6 +2,8 @@ import AppKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let preferences = Preferences()
+    private lazy var settings = SettingsController(preferences: preferences)
     private var statusItem: StatusItemController?
     private var windowStore: WindowStore?
     private var switcher: SwitcherController?
@@ -18,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             reason: "Responds to the switcher shortcut without delay"
         )
 
-        statusItem = StatusItemController()
+        statusItem = StatusItemController { [weak self] in self?.settings.show() }
 
         if Permissions.isAccessibilityGranted {
             startServices()
@@ -45,8 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let store = WindowStore()
         store.start()
-        let switcher = SwitcherController(store: store)
-        switcher.start()
+        let switcher = SwitcherController(store: store, preferences: preferences)
+        switcher.applyShortcut()
+        settings.switcher = switcher
 
         windowStore = store
         self.switcher = switcher

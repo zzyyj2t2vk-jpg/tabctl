@@ -8,10 +8,17 @@ final class SwitcherController {
     private typealias Direction = SwitcherMachine.Direction
 
     private let store: WindowStore
+    private let preferences: Preferences
     private let hotKeys = HotKeyCenter()
     private let modifiers = ModifierMonitor()
-    private let panel = SwitcherPanel()
+    private lazy var panel = SwitcherPanel(
+        onPoint: { [weak self] in self?.send(.point($0)) },
+        onClick: { [weak self] in self?.send(.pick($0)) }
+    )
 
+    /// The modifier in effect. Differs from the preference if that was refused.
+    private(set) var hold = HoldModifier.option
+    private var triggerHotKeys: [HotKeyCenter.Token] = []
     private var machine = SwitcherMachine()
     /// The window list as it was when the current session started. Freezing it
     /// keeps the indices stable while the user steps through it.
@@ -20,16 +27,40 @@ final class SwitcherController {
     private var showTimer: Timer?
     private var repeatTimer: Timer?
 
-    init(store: WindowStore) {
+    init(store: WindowStore, preferences: Preferences) {
         self.store = store
+        self.preferences = preferences
+        _ = panel  // Built now, so that the first switch does not pay for it.
     }
 
-    /// Registers the trigger shortcuts: hold + Tab forward, hold + Shift + Tab
-    /// backward. They stay registered for the lifetime of the app.
-    func start() {
-        let hold = Config.holdModifier.carbon
-        _ = registerStepKey(kVK_Tab, modifiers: hold, .forward)
-        _ = registerStepKey(kVK_Tab, modifiers: hold | UInt32(shiftKey), .backward)
+    /// Puts the shortcut chosen in the preferences into effect, replacing the
+    /// current one. Until this is called the switcher does not react to anything.
+    func applyShortcut() {
+        send(.cancel)
+        guard !activate(preferences.holdModifier) else { return }
+        Log.input.error("The chosen shortcut could not be registered; using Option+Tab")
+        _ = activate(.option)
+    }
+
+    /// Registers hold + Tab (forward) and hold + Shift + Tab (backward). Returns
+    /// whether the forward shortcut, the one that matters, is in place.
+    private func activate(_ modifier: HoldModifier) -> Bool {
+        for token in triggerHotKeys {
+            hotKeys.unregister(token)
+        }
+        triggerHotKeys = []
+
+        if modifier == .command {
+            guard SystemSwitcher.suspend() else { return false }
+        } else {
+            SystemSwitcher.resume()
+        }
+
+        hold = modifier
+        let forward = registerStepKey(kVK_Tab, modifiers: hold.carbon, .forward)
+        let backward = registerStepKey(kVK_Tab, modifiers: hold.carbon | UInt32(shiftKey), .backward)
+        triggerHotKeys = [forward, backward].compactMap { $0 }
+        return forward != nil
     }
 
     // MARK: Input
@@ -103,8 +134,6 @@ final class SwitcherController {
     }
 
     private func beginSession() {
-        let hold = Config.holdModifier
-
         // Arrow keys and Escape are only claimed while a session runs; the rest
         // of the time hold + arrow keeps its normal meaning in other apps.
         sessionHotKeys = [
@@ -116,10 +145,19 @@ final class SwitcherController {
             ),
         ].compactMap { $0 }
 
+        // With Command held, these would still reach the app underneath, and
+        // someone used to the system switcher expects Q to act on the selected
+        // tile. Claimed and ignored, so a habit cannot quit the wrong app.
+        if hold == .command {
+            sessionHotKeys += [kVK_ANSI_Q, kVK_ANSI_W, kVK_ANSI_H, kVK_ANSI_M].compactMap {
+                hotKeys.register(.init(keyCode: $0, modifiers: hold.carbon), onPress: {})
+            }
+        }
+
         modifiers.begin(watching: hold.flags) { [weak self] in
             self?.send(.modifierReleased)
         }
-        showTimer = .onMain(after: Config.panelShowDelay) { [weak self] in
+        showTimer = .onMain(after: preferences.panelDelay) { [weak self] in
             self?.send(.showDelayElapsed)
         }
     }

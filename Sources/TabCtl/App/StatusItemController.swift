@@ -7,7 +7,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let permissionItem = NSMenuItem()
     private let loginItem = NSMenuItem(title: "Start at Login", action: nil, keyEquivalent: "")
 
-    override init() {
+    private let openSettings: @MainActor () -> Void
+
+    init(openSettings: @escaping @MainActor () -> Void) {
+        self.openSettings = openSettings
         super.init()
         statusItem.button?.image = NSImage(
             systemSymbolName: "rectangle.on.rectangle",
@@ -25,6 +28,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(permissionItem)
         menu.addItem(loginItem)
         menu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(settingsChosen), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
         menu.addItem(withTitle: "Quit TabCtl", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }
@@ -39,6 +45,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .off: .off
         case .needsApproval: .mixed
         }
+    }
+
+    @objc private func settingsChosen() {
+        openSettings()
     }
 
     @objc private func openAccessibilitySettings() {

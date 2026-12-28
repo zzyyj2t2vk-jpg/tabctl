@@ -1,5 +1,7 @@
 import AppKit
 
+SystemSwitcher.runGuardIfRequested()
+
 // `LSUIElement` in Info.plist keeps the bundled app out of the Dock. Setting
 // the activation policy as well gives the bare executable the same behaviour.
 let application = NSApplication.shared

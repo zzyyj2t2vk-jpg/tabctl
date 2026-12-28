@@ -6,8 +6,12 @@ import AppKit
 final class SwitcherPanel {
     private let panel: NSPanel
     private let grid = SwitcherGridView()
+    /// Where the pointer was when the panel appeared; `nil` once it has moved.
+    private var restingPointer: NSPoint?
 
-    init() {
+    /// `onPoint` is called with the entry the pointer moves over, `onClick` with
+    /// the one that is clicked.
+    init(onPoint: @escaping (Int) -> Void, onClick: @escaping (Int) -> Void) {
         // Non-activating: the app the user is in stays active while they choose,
         // so nothing loses focus and the recency order is left alone.
         panel = KeylessPanel(
@@ -23,7 +27,6 @@ final class SwitcherPanel {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.ignoresMouseEvents = true
         panel.animationBehavior = .none
 
         let background = NSVisualEffectView()
@@ -33,6 +36,18 @@ final class SwitcherPanel {
         background.maskImage = Self.roundedMask(radius: 18)
         background.addSubview(grid)
         panel.contentView = background
+
+        grid.onClick = onClick
+        grid.onPoint = { [weak self] index, pointer in
+            guard let self else { return }
+            // The panel may open right under the pointer. Until the user really
+            // moves it, the selection belongs to the keyboard.
+            if let rest = restingPointer {
+                guard hypot(pointer.x - rest.x, pointer.y - rest.y) > 3 else { return }
+                restingPointer = nil
+            }
+            onPoint(index)
+        }
     }
 
     var isVisible: Bool {
@@ -41,6 +56,7 @@ final class SwitcherPanel {
 
     func show(_ windows: [WindowRecord], selection: Int) {
         guard let screen = Self.screenUnderPointer() else { return }
+        restingPointer = NSEvent.mouseLocation
 
         let size = grid.reload(windows, maxWidth: screen.visibleFrame.width * 0.9)
         grid.frame = NSRect(origin: .zero, size: size)
