@@ -97,12 +97,15 @@ final class SettingsController: NSObject, NSWindowDelegate {
             [NSTextField(labelWithString: "Shortcut:"), shortcuts],
             [NSTextField(labelWithString: "Show panel after:"), delay],
             [NSGridCell.emptyContentView, Self.note("Let go sooner to switch straight to the previous window.")],
+            [NSTextField(labelWithString: "In the panel:"), NSTextField(labelWithString: "S  Search windows")],
+            [NSGridCell.emptyContentView, NSTextField(labelWithString: "W  Close    M  Minimize    H  Hide    Q  Quit")],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         grid.columnSpacing = 10
         grid.rowSpacing = 4
         grid.row(at: 1).topPadding = 16
+        grid.row(at: 3).topPadding = 16
 
         let content = NSView()
         grid.translatesAutoresizingMaskIntoConstraints = false

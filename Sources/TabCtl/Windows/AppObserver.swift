@@ -38,6 +38,9 @@ final class AppObserver: @unchecked Sendable {
 
     private var observer: AXObserver?
     private var windows: Set<AXElement> = []
+    /// The part of `windows` that are tabs in the background.
+    private var backgroundTabs: Set<AXElement> = []
+    private var pendingCheck: DispatchWorkItem?
     private var attempt = 0
     private var hasGivenUp = false
     private var isStopped = false
@@ -134,6 +137,8 @@ final class AppObserver: @unchecked Sendable {
         }
         observer = nil
         windows.removeAll()
+        backgroundTabs.removeAll()
+        pendingCheck?.cancel()
     }
 
     private func handle(_ notification: String, _ element: AXElement) {
@@ -147,9 +152,10 @@ final class AppObserver: @unchecked Sendable {
         case kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification:
             // Also the second chance for a window that was not switchable yet
             // when its creation was announced.
-            if track(element) { report(.focused(element, pid: pid)) }
+            if track(element) { reportFocused(element) }
 
         case kAXUIElementDestroyedNotification:
+            backgroundTabs.remove(element)
             if windows.remove(element) != nil { report(.removed(element)) }
 
         case kAXTitleChangedNotification:
@@ -172,7 +178,61 @@ final class AppObserver: @unchecked Sendable {
     private func reportFocusedWindow() {
         dispatchPrecondition(condition: .onQueue(AX.queue))
         guard !isStopped, let window = app.element(kAXFocusedWindowAttribute), track(window) else { return }
+        reportFocused(window)
+    }
+
+    private func reportFocused(_ window: AXElement) {
+        // Whatever has focus is on screen, so this need not wait for the check.
+        if backgroundTabs.remove(window) != nil {
+            report(.backgroundTabChanged(window, isBackgroundTab: false))
+        }
         report(.focused(window, pid: pid))
+
+        // Selecting another tab moves the focus too. Look at once, and again when
+        // the app has surely finished swapping the windows.
+        checkWindows()
+        pendingCheck?.cancel()
+        let check = DispatchWorkItem { [weak self] in self?.checkWindows() }
+        pendingCheck = check
+        AX.queue.asyncAfter(deadline: .now() + 0.3, execute: check)
+    }
+
+    /// Compares what is tracked with the app's own window list, mainly to find out
+    /// which windows are tabs in the background.
+    ///
+    /// To macOS every native tab is a window of its own, and selecting a tab swaps
+    /// one window for another. The app then leaves the old one out of its window
+    /// list. It does the same with windows on other Spaces, but a tab in the
+    /// background is on no Space at all.
+    private func checkWindows() {
+        dispatchPrecondition(condition: .onQueue(AX.queue))
+        guard !isStopped else { return }
+        let (error, listed) = app.elements(kAXWindowsAttribute)
+        guard error == .success else { return }
+
+        // Catches up with windows that could not be seen earlier, such as those
+        // that were already open on another Space when tracking began.
+        for window in listed { track(window) }
+
+        let unlisted = windows.subtracting(listed)
+        var tabs: Set<AXElement> = []
+        if !unlisted.isEmpty {
+            // "On no Space" only means something if the system does know the Space
+            // of a window that is there. If not, leave things as they are: a tab too
+            // many in the list is better than a window missing from it.
+            let canTell = listed.contains { WindowSpaces.count(for: $0) ?? 0 > 0 }
+            tabs = unlisted.filter {
+                canTell ? WindowSpaces.count(for: $0) == 0 : backgroundTabs.contains($0)
+            }
+        }
+
+        let changed = tabs.symmetricDifference(backgroundTabs)
+        guard !changed.isEmpty else { return }
+        backgroundTabs = tabs
+        for window in changed {
+            report(.backgroundTabChanged(window, isBackgroundTab: tabs.contains(window)))
+        }
+        Log.windows.debug("Pid \(self.pid): \(self.windows.count) windows, \(tabs.count) of them background tabs")
     }
 
     /// Starts tracking `window` if it is one the user can switch to.

@@ -10,6 +10,8 @@ struct WindowRecord: Identifiable {
     var icon: CGImage?
     var title: String
     var isMinimized: Bool
+    /// A tab that is not the selected one of its window. See `AppObserver.checkWindows`.
+    var isBackgroundTab = false
 
     /// Untitled windows fall back to the application name.
     var displayTitle: String {
@@ -26,4 +28,5 @@ enum WindowChange: Sendable {
     case focused(AXElement, pid: pid_t)
     case titleChanged(AXElement, title: String)
     case minimizedChanged(AXElement, isMinimized: Bool)
+    case backgroundTabChanged(AXElement, isBackgroundTab: Bool)
 }

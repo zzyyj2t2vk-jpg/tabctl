@@ -35,13 +35,18 @@ itself, choose **Start at Login** from its menu bar icon.
 |---|---|
 | Hold Command, press Tab | Open the panel, then step forward |
 | Command-Shift-Tab | Step backward |
-| Command-← / Command-→ | Step backward / forward |
+| Command-arrow keys | Move the selection |
 | Release Command | Switch to the selected window |
 | Command-Escape | Close the panel without switching |
 | Move the pointer, click | Select a window, switch to it right away |
+| Command-S | Search by app name or title; Return switches, Escape closes |
+| Command-W / Command-M | Close / minimize or restore the selected window |
+| Command-H / Command-Q | Hide or show / quit its app |
 
 A quick tap goes straight to the previous window without showing the panel.
-Minimized windows are dimmed, and are restored when you switch to them.
+Minimized windows are dimmed, and are restored when you switch to them. A window
+with tabs, as in Ghostty or Finder, is one entry with the title of its selected
+tab. To search, you can let go of Command and just type.
 
 **Settings…** in the menu bar icon lets you use Option-Tab instead, which leaves
 Command-Tab to macOS, and set how long to hold before the panel appears.
@@ -52,8 +57,12 @@ Command-Tab to macOS, and set how long to hold before the panel appears.
   public way to replace its switcher. If a macOS update breaks it, TabCtl falls
   back to Option-Tab. When TabCtl quits or crashes, a small second process gives
   Command-Tab back to macOS.
+- **So does telling tabs from windows.** If that breaks, every tab is listed as a
+  window of its own.
+- **Liquid Glass:** on macOS 26 and later the panel is made to use the system's
+  glass. This has not been tried on a real macOS 26 yet, so reports are welcome.
 - **Other Spaces:** windows that were already open on another Space when TabCtl
-  started may be missing until you visit them.
+  started may be missing until you visit that Space and use a window there.
 - **No thumbnails.** They would need Screen Recording access and more memory.
 
 ## Updating

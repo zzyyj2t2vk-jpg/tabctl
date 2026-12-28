@@ -16,9 +16,18 @@ final class WindowStore {
     private var apps: [pid_t: AppInfo] = [:]
     private var observations: [NSObjectProtocol] = []
 
-    /// Most recently used first.
+    /// Called after any change to the windows other than their order.
+    var onChange: (@MainActor () -> Void)?
+
+    /// Most recently used first. Tabs in the background are left out: a window with
+    /// tabs is one entry, which stands for the selected tab.
     var windows: [WindowRecord] {
-        list.elements
+        list.elements.filter { !$0.isBackgroundTab }
+    }
+
+    /// The entry for `id` in `windows`, if there is one.
+    func window(_ id: AXElement) -> WindowRecord? {
+        list.elements.first { $0.id == id && !$0.isBackgroundTab }
     }
 
     func start() {
@@ -89,12 +98,14 @@ final class WindowStore {
         apps[pid]?.icon = icon
         // Windows that were reported before the icon was ready.
         list.updateAll(where: { $0.pid == pid }) { $0.icon = icon }
+        onChange?()
     }
 
     private func untrack(_ pid: pid_t) {
         guard apps.removeValue(forKey: pid) != nil else { return }
         AppObserver.stop(pid: pid)
         list.removeAll { $0.pid == pid }
+        onChange?()
     }
 
     private static func runningAppsFrontToBack() -> [NSRunningApplication] {
@@ -137,12 +148,17 @@ final class WindowStore {
             // frontmost app's focus is what the user is actually looking at.
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
             list.promote(element)
+            return  // Only the order changed.
 
         case .titleChanged(let element, let title):
             list.update(element) { $0.title = title }
 
         case .minimizedChanged(let element, let isMinimized):
             list.update(element) { $0.isMinimized = isMinimized }
+
+        case .backgroundTabChanged(let element, let isBackgroundTab):
+            list.update(element) { $0.isBackgroundTab = isBackgroundTab }
         }
+        onChange?()
     }
 }

@@ -11,6 +11,10 @@ import Testing
         .step(.backward),
         .point(0),
         .pick(0),
+        .stepRow(.forward, columns: 2),
+        .search,
+        .confirm,
+        .listChanged(itemCount: 2, selection: 0),
         .showDelayElapsed,
         .modifierReleased,
         .cancel,
@@ -150,6 +154,94 @@ import Testing
         let outside = machine.handle(.point(3)) + machine.handle(.pick(-1))
         #expect(outside.isEmpty)
         #expect(machine.phase == .visible)
+    }
+
+    // MARK: Rows
+
+    @Test func rowStepsStayInTheColumnAndDoNotWrap() {
+        // Two full rows of three and a last row of two; selection starts on 1.
+        var machine = started(count: 8)
+        #expect(machine.selection == 1)
+        for expected in [4, 7, 7] {
+            _ = machine.handle(.stepRow(.forward, columns: 3))
+            #expect(machine.selection == expected)
+        }
+        for expected in [4, 1, 1] {
+            _ = machine.handle(.stepRow(.backward, columns: 3))
+            #expect(machine.selection == expected)
+        }
+    }
+
+    @Test func rowStepAboveAShortLastRowGoesToItsEnd() {
+        var machine = started(count: 7)
+        _ = machine.handle(.step(.forward))
+        let first = machine.handle(.stepRow(.forward, columns: 3))
+        #expect(first == [.select(5)])
+        let second = machine.handle(.stepRow(.forward, columns: 3))
+        #expect(second == [.select(6)])
+    }
+
+    // MARK: Searching
+
+    @Test func searchKeepsThePanelOpenAfterTheRelease() {
+        var machine = started()
+        _ = machine.handle(.showDelayElapsed)
+        let begun = machine.handle(.search)
+        #expect(begun == [.beginSearch])
+        let released = machine.handle(.modifierReleased)
+        #expect(released.isEmpty)
+        #expect(machine.phase == .searching)
+        let confirmed = machine.handle(.confirm)
+        #expect(confirmed == [.hidePanel, .focus(1), .endSession])
+    }
+
+    @Test func searchBeforeThePanelShowsItFirst() {
+        var machine = started()
+        let begun = machine.handle(.search)
+        #expect(begun == [.showPanel, .beginSearch])
+    }
+
+    @Test func searchWithoutMatchesDoesNothingUntilThereAreSome() {
+        var machine = started()
+        _ = machine.handle(.search)
+        let emptied = machine.handle(.listChanged(itemCount: 0, selection: 0))
+        #expect(emptied == [.reload])
+        let ignored = machine.handle(.confirm) + machine.handle(.step(.forward))
+            + machine.handle(.stepRow(.forward, columns: 3)) + machine.handle(.pick(0))
+        #expect(ignored.isEmpty)
+        _ = machine.handle(.listChanged(itemCount: 1, selection: 0))
+        let confirmed = machine.handle(.confirm)
+        #expect(confirmed == [.hidePanel, .focus(0), .endSession])
+    }
+
+    @Test func cancelLeavesTheSearchWithoutSwitching() {
+        var machine = started()
+        _ = machine.handle(.search)
+        let effects = machine.handle(.cancel)
+        #expect(effects == [.hidePanel, .endSession])
+    }
+
+    // MARK: Windows closing
+
+    @Test func aClosedWindowReloadsThePanelAndKeepsTheSelectionInRange() {
+        var machine = started()
+        _ = machine.handle(.showDelayElapsed)
+        let effects = machine.handle(.listChanged(itemCount: 2, selection: 2))
+        #expect(effects == [.reload])
+        #expect(machine.selection == 1)
+    }
+
+    @Test func closingTheLastWindowEndsTheSession() {
+        var visible = started()
+        _ = visible.handle(.showDelayElapsed)
+        let hidden = visible.handle(.listChanged(itemCount: 0, selection: 0))
+        #expect(hidden == [.hidePanel, .endSession])
+        #expect(!visible.isActive)
+
+        var armed = started()
+        let ended = armed.handle(.listChanged(itemCount: 0, selection: 0))
+        #expect(ended == [.endSession])
+        #expect(!armed.isActive)
     }
 
     @Test func cancelBeforeThePanelShowsOnlyEndsTheSession() {

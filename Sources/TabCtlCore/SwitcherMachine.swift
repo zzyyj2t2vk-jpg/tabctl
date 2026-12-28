@@ -18,10 +18,20 @@ public struct SwitcherMachine: Sendable {
         case trigger(Direction, itemCount: Int, frontIsCurrent: Bool)
         /// Move the selection during a session (key repeat, arrow keys).
         case step(Direction)
+        /// Move the selection to the row below or above, without wrapping.
+        case stepRow(Direction, columns: Int)
         /// The pointer moved onto this entry of the visible panel.
         case point(Int)
         /// This entry of the visible panel was clicked: commit it right away.
         case pick(Int)
+        /// Start typing to narrow the list down. From here on the panel stays open
+        /// without the modifier being held.
+        case search
+        /// Commit the selection of a search.
+        case confirm
+        /// The list changed under the session: a window closed or the search text
+        /// was edited. `selection` is where the selected entry is now.
+        case listChanged(itemCount: Int, selection: Int)
         /// The delay before revealing the panel has passed.
         case showDelayElapsed
         /// The held modifier was released: commit the selection.
@@ -37,6 +47,10 @@ public struct SwitcherMachine: Sendable {
         case endSession
         case showPanel
         case hidePanel
+        /// Show the search field and give it the keyboard.
+        case beginSearch
+        /// Redraw the visible panel from the current list and selection.
+        case reload
         /// The selection moved to this index.
         case select(Int)
         /// Bring the window at this index to the front.
@@ -48,6 +62,9 @@ public struct SwitcherMachine: Sendable {
         /// A session is running but the panel is not on screen yet.
         case armed
         case visible
+        /// The panel is on screen with the search field. Only this phase can have
+        /// an empty list.
+        case searching
     }
 
     public private(set) var phase: Phase = .idle
@@ -75,16 +92,58 @@ public struct SwitcherMachine: Sendable {
             return []
 
         case (_, .trigger(let direction, _, _)), (_, .step(let direction)):
+            guard itemCount > 0 else { return [] }
             let delta = direction == .forward ? 1 : -1
             selection = (selection + delta + itemCount) % itemCount
             return [.select(selection)]
 
-        case (.visible, .point(let index)):
+        case (_, .stepRow(let direction, let columns)):
+            guard columns > 0, itemCount > 0 else { return [] }
+            let target: Int
+            switch direction {
+            case .backward:
+                target = selection - columns
+            case .forward:
+                // From above the end of a short last row, go to its last entry.
+                let isLastRow = selection / columns == (itemCount - 1) / columns
+                target = isLastRow ? selection : min(selection + columns, itemCount - 1)
+            }
+            guard target >= 0, target != selection else { return [] }
+            selection = target
+            return [.select(target)]
+
+        case (_, .listChanged(let count, let index)):
+            itemCount = count
+            selection = max(0, min(index, count - 1))
+            guard count > 0 || phase == .searching else {
+                defer { phase = .idle }
+                return phase == .visible ? [.hidePanel, .endSession] : [.endSession]
+            }
+            return phase == .armed ? [] : [.reload]
+
+        case (.armed, .search):
+            phase = .searching
+            return [.showPanel, .beginSearch]
+
+        case (.visible, .search):
+            phase = .searching
+            return [.beginSearch]
+
+        case (.searching, .confirm):
+            guard itemCount > 0 else { return [] }
+            phase = .idle
+            return [.hidePanel, .focus(selection), .endSession]
+
+        case (.armed, .confirm), (.visible, .confirm), (.searching, .search),
+             (.searching, .modifierReleased), (.searching, .showDelayElapsed):
+            return []
+
+        case (.visible, .point(let index)), (.searching, .point(let index)):
             guard index != selection, (0..<itemCount).contains(index) else { return [] }
             selection = index
             return [.select(index)]
 
-        case (.visible, .pick(let index)):
+        case (.visible, .pick(let index)), (.searching, .pick(let index)):
             guard (0..<itemCount).contains(index) else { return [] }
             selection = index
             phase = .idle
@@ -114,7 +173,7 @@ public struct SwitcherMachine: Sendable {
             phase = .idle
             return [.endSession]
 
-        case (.visible, .cancel):
+        case (.visible, .cancel), (.searching, .cancel):
             phase = .idle
             return [.hidePanel, .endSession]
         }

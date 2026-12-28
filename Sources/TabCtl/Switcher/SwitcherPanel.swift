@@ -1,25 +1,48 @@
 import AppKit
+import TabCtlCore
 
 /// The switcher window. It is created once at launch and then only ordered in
 /// and out, so showing it never pays for window creation.
 @MainActor
-final class SwitcherPanel {
-    private let panel: NSPanel
+final class SwitcherPanel: NSObject, NSSearchFieldDelegate {
+    /// What the user does in the panel itself, as opposed to through hot keys.
+    enum Input {
+        case point(Int)
+        case click(Int)
+        case step(SwitcherMachine.Direction)
+        case stepRow(SwitcherMachine.Direction)
+        case query(String)
+        case confirm
+        case dismiss
+    }
+
+    /// The search field and the space above it. The grid brings its own padding.
+    private static let searchHeight: CGFloat = 44
+
+    private let panel: SwitcherWindow
+    private let content = FlippedView()
     private let grid = SwitcherGridView()
-    /// Where the pointer was when the panel appeared; `nil` once it has moved.
+    private let searchField = NSSearchField()
+    private let emptyLabel = NSTextField(labelWithString: "No matching windows")
+    private let onInput: (Input) -> Void
+
+    private var isSearching = false
+    /// Where the pointer was when the tiles last appeared or moved under it; `nil`
+    /// once it has moved.
     private var restingPointer: NSPoint?
 
-    /// `onPoint` is called with the entry the pointer moves over, `onClick` with
-    /// the one that is clicked.
-    init(onPoint: @escaping (Int) -> Void, onClick: @escaping (Int) -> Void) {
+    init(onInput: @escaping (Input) -> Void) {
+        self.onInput = onInput
         // Non-activating: the app the user is in stays active while they choose,
         // so nothing loses focus and the recency order is left alone.
-        panel = KeylessPanel(
+        panel = SwitcherWindow(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true
         )
+        super.init()
+
         panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
@@ -28,46 +51,46 @@ final class SwitcherPanel {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
-
-        let background = NSVisualEffectView()
-        background.material = .hudWindow
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.maskImage = Self.roundedMask(radius: 18)
-        background.addSubview(grid)
-        panel.contentView = background
-
-        grid.onClick = onClick
-        grid.onPoint = { [weak self] index, pointer in
-            guard let self else { return }
-            // The panel may open right under the pointer. Until the user really
-            // moves it, the selection belongs to the keyboard.
-            if let rest = restingPointer {
-                guard hypot(pointer.x - rest.x, pointer.y - rest.y) > 3 else { return }
-                restingPointer = nil
-            }
-            onPoint(index)
+        panel.onResignKey = { [weak self] in
+            // The user clicked elsewhere.
+            guard let self, isSearching else { return }
+            self.onInput(.dismiss)
         }
+
+        searchField.placeholderString = "Search windows"
+        searchField.controlSize = .large
+        searchField.focusRingType = .none
+        searchField.delegate = self
+        searchField.isHidden = true
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.isHidden = true
+        for view in [grid, searchField, emptyLabel] { content.addSubview(view) }
+        panel.contentView = PanelBackground.make(containing: content)
+
+        grid.onClick = { [weak self] in self?.onInput(.click($0)) }
+        grid.onPoint = { [weak self] in self?.pointed(at: $0, pointer: $1) }
     }
 
     var isVisible: Bool {
         panel.isVisible
     }
 
+    /// How many tiles a full row has.
+    var columns: Int {
+        grid.columns
+    }
+
     func show(_ windows: [WindowRecord], selection: Int) {
         guard let screen = Self.screenUnderPointer() else { return }
-        restingPointer = NSEvent.mouseLocation
-
-        let size = grid.reload(windows, maxWidth: screen.visibleFrame.width * 0.9)
-        grid.frame = NSRect(origin: .zero, size: size)
-        grid.select(selection)
-
-        let origin = NSPoint(
-            x: (screen.frame.midX - size.width / 2).rounded(),
-            y: (screen.frame.midY - size.height / 2).rounded()
-        )
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        layOut(windows, selection: selection, on: screen)
         panel.orderFrontRegardless()
+    }
+
+    /// Replaces the windows while the panel is on screen.
+    func update(_ windows: [WindowRecord], selection: Int) {
+        guard panel.isVisible, let screen = panel.screen ?? NSScreen.main else { return }
+        layOut(windows, selection: selection, on: screen)
     }
 
     /// Moves the highlight. Ignored while hidden: `show` applies the selection.
@@ -76,8 +99,61 @@ final class SwitcherPanel {
         grid.select(index)
     }
 
+    /// Adds the search field on top and gives it the keyboard. The app underneath
+    /// stays active nevertheless.
+    func beginSearch() {
+        guard panel.isVisible, !isSearching else { return }
+        isSearching = true
+
+        // Upward, so that the tiles stay where they are if there is room.
+        var frame = panel.frame
+        frame.size.height += Self.searchHeight
+        if let top = panel.screen?.visibleFrame.maxY { frame.origin.y -= max(0, frame.maxY - top) }
+        panel.setFrame(frame, display: false)
+
+        let padding = SwitcherGridView.Metrics.padding
+        grid.setFrameOrigin(NSPoint(x: 0, y: Self.searchHeight))
+        searchField.frame = NSRect(x: padding, y: padding, width: frame.width - 2 * padding, height: 28)
+        searchField.stringValue = ""
+        searchField.isHidden = false
+
+        panel.takesKeyboard = true
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(searchField)
+    }
+
     func hide() {
+        isSearching = false
         panel.orderOut(nil)
+        panel.takesKeyboard = false
+        searchField.isHidden = true
+        emptyLabel.isHidden = true
+    }
+
+    // MARK: Layout
+
+    private func layOut(_ windows: [WindowRecord], selection: Int, on screen: NSScreen) {
+        restingPointer = NSEvent.mouseLocation
+
+        guard !isSearching else {
+            // The panel keeps its size, rather than jumping about with every letter.
+            let size = grid.reload(windows, maxWidth: panel.frame.width)
+            grid.frame = NSRect(x: 0, y: Self.searchHeight, width: size.width, height: size.height)
+            grid.select(selection)
+            let middle = (Self.searchHeight + panel.frame.height) / 2
+            emptyLabel.frame = NSRect(x: 0, y: middle - 10, width: panel.frame.width, height: 20)
+            emptyLabel.isHidden = !windows.isEmpty
+            return
+        }
+
+        let size = grid.reload(windows, maxWidth: screen.visibleFrame.width * 0.9)
+        grid.frame = NSRect(origin: .zero, size: size)
+        grid.select(selection)
+        let origin = NSPoint(
+            x: (screen.frame.midX - size.width / 2).rounded(),
+            y: (screen.frame.midY - size.height / 2).rounded()
+        )
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
     }
 
     private static func screenUnderPointer() -> NSScreen? {
@@ -85,23 +161,50 @@ final class SwitcherPanel {
         return NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) } ?? NSScreen.main
     }
 
-    /// A stretchable rounded rectangle, which is how a visual effect view is
-    /// given rounded corners.
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let side = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
+    // MARK: Input
+
+    private func pointed(at index: Int, pointer: NSPoint) {
+        // The panel may open right under the pointer. Until the user really moves
+        // it, the selection belongs to the keyboard.
+        if let rest = restingPointer {
+            guard hypot(pointer.x - rest.x, pointer.y - rest.y) > 3 else { return }
+            restingPointer = nil
         }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
+        onInput(.point(index))
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        onInput(.query(searchField.stringValue))
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        switch command {
+        case #selector(NSResponder.insertNewline): onInput(.confirm)
+        case #selector(NSResponder.cancelOperation): onInput(.dismiss)
+        case #selector(NSResponder.moveRight), #selector(NSResponder.insertTab): onInput(.step(.forward))
+        case #selector(NSResponder.moveLeft), #selector(NSResponder.insertBacktab): onInput(.step(.backward))
+        case #selector(NSResponder.moveDown): onInput(.stepRow(.forward))
+        case #selector(NSResponder.moveUp): onInput(.stepRow(.backward))
+        default: return false
+        }
+        return true
     }
 }
 
-/// A panel that never takes keyboard focus away from the app underneath.
-private final class KeylessPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+/// Takes keyboard focus only for a search, and never activates the app.
+private final class SwitcherWindow: NSPanel {
+    var takesKeyboard = false
+    var onResignKey: (() -> Void)?
+
+    override var canBecomeKey: Bool { takesKeyboard }
     override var canBecomeMain: Bool { false }
+
+    override func resignKey() {
+        super.resignKey()
+        onResignKey?()
+    }
+}
+
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
 }

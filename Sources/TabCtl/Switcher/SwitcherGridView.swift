@@ -13,6 +13,8 @@ final class SwitcherGridView: NSView {
 
     private var tiles: [WindowTileView] = []
     private var visibleCount = 0
+    /// The number of tiles in a full row.
+    private(set) var columns = 1
     private var selectedIndex: Int?
 
     /// The pointer moved over a tile. Also passes its position on the screen.
@@ -45,7 +47,7 @@ final class SwitcherGridView: NSView {
 
         let tileSize = Metrics.tile
         let fitting = Int((maxWidth - 2 * Metrics.padding) / tileSize.width)
-        let columns = max(1, min(windows.count, fitting))
+        columns = max(1, min(windows.count, fitting))
         let rows = max(1, (windows.count + columns - 1) / columns)
 
         for (index, tile) in tiles.enumerated() {
@@ -112,6 +114,8 @@ final class SwitcherGridView: NSView {
 
 /// One tile: app icon, window title and the selection highlight.
 final class WindowTileView: NSView {
+    static let cornerRadius: CGFloat = 12
+
     /// A bare layer-backed view: the pre-rendered icon bitmap becomes its
     /// layer's contents, which is the cheapest way to put an image on screen.
     private let iconView = NSView()
@@ -127,7 +131,7 @@ final class WindowTileView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = 12
+        layer?.cornerRadius = Self.cornerRadius
         layer?.cornerCurve = .continuous
 
         let icon = AppIcon.pointSize
