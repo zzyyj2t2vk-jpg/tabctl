@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Turns the system's own Cmd+Tab switcher off while TabCtl takes its place.
 ///
@@ -40,6 +40,20 @@ enum SystemSwitcher {
         for key in hotKeys { api.set(key, true) }
     }
 
+    /// Quits the app and has the guard open it again. The guard is the one to do so
+    /// because the order matters: it first gives Cmd+Tab back to the system, and
+    /// only then may a new instance claim it.
+    static func relaunchApp() {
+        guard Bundle.main.bundleURL.pathExtension == "app", startGuard(), let guardPipe else { return }
+        do {
+            try guardPipe.fileHandleForWriting.write(contentsOf: Data([1]))
+        } catch {
+            Log.app.error("The app cannot be relaunched: \(error)")
+            return
+        }
+        NSApp.terminate(nil)
+    }
+
     private static func startGuard() -> Bool {
         guard guardPipe == nil else { return true }
         let pipe = Pipe()
@@ -69,15 +83,26 @@ enum SystemSwitcher {
         setsid()
         for signalNumber in [SIGTERM, SIGINT, SIGHUP] { signal(signalNumber, SIG_IGN) }
 
-        // Nothing is ever written, so this returns once the pipe has closed.
+        // This ends once the pipe has closed. A byte before that is a request to
+        // open the app again.
         var byte: UInt8 = 0
+        var shouldRelaunch = false
         while true {
             let count = read(STDIN_FILENO, &byte, 1)
+            if count == 1 { shouldRelaunch = true }
             if count == 0 || (count < 0 && errno != EINTR) { break }
         }
 
         if let api = API() {
             for key in hotKeys { api.set(key, true) }
+        }
+        if shouldRelaunch {
+            // A new instance in the background, even if the old one still counts as
+            // running for a moment.
+            let open = try? Process.run(
+                URL(fileURLWithPath: "/usr/bin/open"), arguments: ["-n", "-g", Bundle.main.bundlePath]
+            )
+            open?.waitUntilExit()
         }
         exit(0)
     }

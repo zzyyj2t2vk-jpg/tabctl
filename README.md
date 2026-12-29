@@ -49,7 +49,8 @@ with tabs, as in Ghostty or Finder, is one entry with the title of its selected
 tab. To search, you can let go of Command and just type.
 
 **Settings…** in the menu bar icon lets you use Option-Tab instead, which leaves
-Command-Tab to macOS, and set how long to hold before the panel appears.
+Command-Tab to macOS, set how long to hold before the panel appears, and turn
+Liquid Glass off.
 
 ## Good to know
 
@@ -59,8 +60,9 @@ Command-Tab to macOS, and set how long to hold before the panel appears.
   Command-Tab back to macOS.
 - **So does telling tabs from windows.** If that breaks, every tab is listed as a
   window of its own.
-- **Liquid Glass:** on macOS 26 and later the panel is made to use the system's
-  glass. This has not been tried on a real macOS 26 yet, so reports are welcome.
+- **Liquid Glass:** on macOS 26 and later the panel uses the system's glass. You
+  can turn it off in **Settings…**. When you close them, TabCtl restarts itself
+  once, so that nothing of the glass stays in memory.
 - **Other Spaces:** windows that were already open on another Space when TabCtl
   started may be missing until you visit that Space and use a window there.
 - **No thumbnails.** They would need Screen Recording access and more memory.

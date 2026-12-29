@@ -9,6 +9,7 @@ final class Preferences {
     private enum Key {
         static let holdModifier = "holdModifier"
         static let panelDelay = "panelDelay"
+        static let usesGlass = "usesGlass"
     }
 
     private let defaults: UserDefaults
@@ -31,5 +32,12 @@ final class Preferences {
             return min(max(stored, Self.panelDelayRange.lowerBound), Self.panelDelayRange.upperBound)
         }
         set { defaults.set(newValue, forKey: Key.panelDelay) }
+    }
+
+    /// Whether the panel is made of Liquid Glass, on the versions of macOS that
+    /// have it.
+    var usesGlass: Bool {
+        get { defaults.object(forKey: Key.usesGlass) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.usesGlass) }
     }
 }

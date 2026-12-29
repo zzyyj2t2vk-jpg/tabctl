@@ -32,6 +32,13 @@ final class SettingsController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         window = nil
         shortcutButtons = [:]
+
+        // Glass that was turned off must not cost any memory, and only a new process
+        // is rid of what macOS keeps for it. Not while quitting, though: by the time
+        // this would run, the app is gone.
+        if PanelBackground.hasCreatedGlass, !preferences.usesGlass {
+            DispatchQueue.main.async { SystemSwitcher.relaunchApp() }
+        }
     }
 
     // MARK: Actions
@@ -46,6 +53,11 @@ final class SettingsController: NSObject, NSWindowDelegate {
     @objc private func delayChanged(_ sender: NSSlider) {
         preferences.panelDelay = sender.doubleValue / 1000
         refresh()
+    }
+
+    @objc private func glassChanged(_ sender: NSButton) {
+        preferences.usesGlass = sender.state == .on
+        switcher?.applyAppearance()
     }
 
     private func refresh() {
@@ -93,10 +105,20 @@ final class SettingsController: NSObject, NSWindowDelegate {
         let delay = NSStackView(views: [slider, delayValue])
         delay.alignment = .firstBaseline
 
+        let hasGlass = PanelBackground.isGlassAvailable
+        let glass = NSButton(checkboxWithTitle: "Liquid Glass", target: self, action: #selector(glassChanged))
+        glass.state = hasGlass && preferences.usesGlass ? .on : .off
+        glass.isEnabled = hasGlass
+        let glassNote = hasGlass
+            ? "When off, the panel is a simple blur. TabCtl restarts once to free the memory."
+            : "Needs macOS 26 or later."
+
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "Shortcut:"), shortcuts],
             [NSTextField(labelWithString: "Show panel after:"), delay],
             [NSGridCell.emptyContentView, Self.note("Let go sooner to switch straight to the previous window.")],
+            [NSTextField(labelWithString: "Appearance:"), glass],
+            [NSGridCell.emptyContentView, Self.note(glassNote)],
             [NSTextField(labelWithString: "In the panel:"), NSTextField(labelWithString: "S  Search windows")],
             [NSGridCell.emptyContentView, NSTextField(labelWithString: "W  Close    M  Minimize    H  Hide    Q  Quit")],
         ])
@@ -106,6 +128,7 @@ final class SettingsController: NSObject, NSWindowDelegate {
         grid.rowSpacing = 4
         grid.row(at: 1).topPadding = 16
         grid.row(at: 3).topPadding = 16
+        grid.row(at: 5).topPadding = 16
 
         let content = NSView()
         grid.translatesAutoresizingMaskIntoConstraints = false

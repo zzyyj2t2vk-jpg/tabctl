@@ -11,7 +11,9 @@ final class SwitcherController {
     private let preferences: Preferences
     private let hotKeys = HotKeyCenter()
     private let modifiers = ModifierMonitor()
-    private lazy var panel = SwitcherPanel { [weak self] in self?.handle($0) }
+    private lazy var panel = SwitcherPanel(glass: preferences.usesGlass) { [weak self] in
+        self?.handle($0)
+    }
 
     /// The modifier in effect. Differs from the preference if that was refused.
     private(set) var hold = HoldModifier.option
@@ -43,6 +45,11 @@ final class SwitcherController {
         guard !activate(preferences.holdModifier) else { return }
         Log.input.error("The chosen shortcut could not be registered; using Option+Tab")
         _ = activate(.option)
+    }
+
+    /// Puts the look chosen in the preferences into effect.
+    func applyAppearance() {
+        panel.setGlass(preferences.usesGlass)
     }
 
     /// Registers hold + Tab (forward) and hold + Shift + Tab (backward). Returns

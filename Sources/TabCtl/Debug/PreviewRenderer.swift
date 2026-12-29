@@ -89,7 +89,7 @@ enum PreviewRenderer {
 
     /// Covers the cases the layout has to handle: short and long titles, an
     /// untitled window, a minimized one, and enough tiles to wrap.
-    private static func sampleWindows() -> [WindowRecord] {
+    static func sampleWindows() -> [WindowRecord] {
         let samples: [(app: String, path: String, title: String, isMinimized: Bool)] = [
             ("Reminders", "/System/Applications/Reminders.app", "Today", false),
             ("Notes", "/System/Applications/Notes.app", "Shopping list", false),

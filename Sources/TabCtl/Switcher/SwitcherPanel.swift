@@ -4,7 +4,7 @@ import TabCtlCore
 /// The switcher window. It is created once at launch and then only ordered in
 /// and out, so showing it never pays for window creation.
 @MainActor
-final class SwitcherPanel: NSObject, NSSearchFieldDelegate {
+final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     /// What the user does in the panel itself, as opposed to through hot keys.
     enum Input {
         case point(Int)
@@ -18,11 +18,16 @@ final class SwitcherPanel: NSObject, NSSearchFieldDelegate {
 
     /// The search field and the space above it. The grid brings its own padding.
     private static let searchHeight: CGFloat = 44
+    private static let searchBarHeight: CGFloat = 30
 
     private let panel: SwitcherWindow
     private let content = FlippedView()
     private let grid = SwitcherGridView()
-    private let searchField = NSSearchField()
+    /// A capsule with a magnifying glass and the text field. `NSSearchField` has
+    /// sharper corners, and does not lay itself out properly without its bezel.
+    private let searchBar = NSBox()
+    private let searchIcon = NSImageView()
+    private let searchField = NSTextField()
     private let emptyLabel = NSTextField(labelWithString: "No matching windows")
     private let onInput: (Input) -> Void
 
@@ -31,7 +36,7 @@ final class SwitcherPanel: NSObject, NSSearchFieldDelegate {
     /// once it has moved.
     private var restingPointer: NSPoint?
 
-    init(onInput: @escaping (Input) -> Void) {
+    init(glass: Bool, onInput: @escaping (Input) -> Void) {
         self.onInput = onInput
         // Non-activating: the app the user is in stays active while they choose,
         // so nothing loses focus and the recency order is left alone.
@@ -58,18 +63,40 @@ final class SwitcherPanel: NSObject, NSSearchFieldDelegate {
         }
 
         searchField.placeholderString = "Search windows"
-        searchField.controlSize = .large
         searchField.focusRingType = .none
+        searchField.isBordered = false
+        searchField.drawsBackground = false
+        searchField.font = .systemFont(ofSize: 14)
+        searchField.usesSingleLineMode = true
+        searchField.cell?.isScrollable = true
+        searchField.setAccessibilityLabel("Search windows")
         searchField.delegate = self
-        searchField.isHidden = true
+        searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        searchIcon.contentTintColor = .secondaryLabelColor
+        searchBar.boxType = .custom
+        searchBar.borderWidth = 0
+        searchBar.contentViewMargins = .zero
+        searchBar.cornerRadius = Self.searchBarHeight / 2
+        searchBar.fillColor = .quaternaryLabelColor
+        searchBar.isHidden = true
+        searchBar.addSubview(searchIcon)
+        searchBar.addSubview(searchField)
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.isHidden = true
-        for view in [grid, searchField, emptyLabel] { content.addSubview(view) }
-        panel.contentView = PanelBackground.make(containing: content)
+        for view in [grid, searchBar, emptyLabel] { content.addSubview(view) }
+        setGlass(glass)
 
         grid.onClick = { [weak self] in self?.onInput(.click($0)) }
         grid.onPoint = { [weak self] in self?.pointed(at: $0, pointer: $1) }
+    }
+
+    /// Replaces the panel's material. The previous one is freed before this returns,
+    /// which is what the pool is for.
+    func setGlass(_ glass: Bool) {
+        autoreleasepool {
+            panel.contentView = PanelBackground.make(containing: content, glass: glass)
+        }
     }
 
     var isVisible: Bool {
@@ -113,9 +140,17 @@ final class SwitcherPanel: NSObject, NSSearchFieldDelegate {
 
         let padding = SwitcherGridView.Metrics.padding
         grid.setFrameOrigin(NSPoint(x: 0, y: Self.searchHeight))
-        searchField.frame = NSRect(x: padding, y: padding, width: frame.width - 2 * padding, height: 28)
+        searchBar.frame = NSRect(
+            x: padding, y: padding - 1, width: frame.width - 2 * padding, height: Self.searchBarHeight
+        )
+        let fieldHeight = searchField.intrinsicContentSize.height
+        searchIcon.frame = NSRect(x: 10, y: 0, width: 16, height: Self.searchBarHeight)
+        searchField.frame = NSRect(
+            x: 30, y: ((Self.searchBarHeight - fieldHeight) / 2).rounded(),
+            width: searchBar.frame.width - 30 - 12, height: fieldHeight
+        )
         searchField.stringValue = ""
-        searchField.isHidden = false
+        searchBar.isHidden = false
 
         panel.takesKeyboard = true
         panel.makeKeyAndOrderFront(nil)
@@ -126,7 +161,7 @@ final class SwitcherPanel: NSObject, NSSearchFieldDelegate {
         isSearching = false
         panel.orderOut(nil)
         panel.takesKeyboard = false
-        searchField.isHidden = true
+        searchBar.isHidden = true
         emptyLabel.isHidden = true
     }
 

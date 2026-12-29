@@ -11,7 +11,7 @@ BUNDLE    := dist/$(APP).app
 DEV_IDENTITY  := TabCtl Dev
 SIGN_IDENTITY ?= $(shell security find-identity -p codesigning | grep -q '"$(DEV_IDENTITY)"' && echo "$(DEV_IDENTITY)" || echo -)
 
-.PHONY: build app run install stop test preview reset-access clean
+.PHONY: build app run install stop test preview screenshots reset-access clean
 
 build:
 	swift build -c release
@@ -51,6 +51,12 @@ preview:
 	swift build
 	mkdir -p dist
 	.build/debug/$(APP) --render-preview dist/preview.png
+
+# Photographs the real panel, material included, into dist/screenshots. Covers the
+# screen for a few seconds and needs Screen Recording access; debug builds only.
+screenshots:
+	swift build
+	.build/debug/$(APP) --capture-panel dist/screenshots
 
 # Forgets the Accessibility grant, so macOS asks again on the next launch.
 reset-access:

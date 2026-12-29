@@ -9,6 +9,7 @@ application.setActivationPolicy(.accessory)
 
 #if DEBUG
 PreviewRenderer.runIfRequested()
+PanelCapture.runIfRequested()
 #endif
 
 let delegate = AppDelegate()
